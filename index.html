@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>MeetFlow · 智能会议纪要助手</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        body {
+            background: #f3f6fc;
+            font-family: 'Inter', system-ui, sans-serif;
+        }
+        .card {
+            background: white;
+            border-radius: 1.5rem;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.04);
+            border: 1px solid #e2edf2;
+        }
+        .transcript-line {
+            border-left: 3px solid #cbd5e1;
+            padding-left: 0.75rem;
+            margin-bottom: 0.75rem;
+            font-size: 0.85rem;
+        }
+        .todo-item {
+            background: #fef9e3;
+            border-radius: 1rem;
+            padding: 0.5rem 0.75rem;
+            margin-bottom: 0.5rem;
+            font-size: 0.85rem;
+        }
+        .agent-step {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 0.7rem;
+        }
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #cbd5e1;
+        }
+        .status-active { background: #f59e0b; box-shadow: 0 0 0 2px #fed7aa; }
+        .status-done { background: #10b981; }
+        button:active { transform: scale(0.96); }
+    </style>
+</head>
+<body class="p-5">
+
+    <div class="max-w-7xl mx-auto">
+        <!-- 头部 -->
+        <div class="flex flex-wrap justify-between items-center mb-6">
+            <div class="flex items-center gap-2">
+                <div class="bg-blue-700 p-2 rounded-xl"><i class="fas fa-microphone-alt text-white text-xl"></i></div>
+                <span class="text-2xl font-bold text-slate-800">MeetFlow</span>
+                <span class="text-sm text-blue-600">智能会议纪要</span>
+            </div>
+            <div class="flex gap-3 text-xs text-slate-500">
+                <span><i class="fas fa-clock"></i> 整理时间 45min→3min</span>
+                <span><i class="fas fa-coins"></i> Token消耗 <span id="tokenCounter">0</span></span>
+                <span><i class="fas fa-check-circle"></i> 待办准确率89%</span>
+            </div>
+        </div>
+
+        <!-- 上传/模拟控制区 -->
+        <div class="card p-5 mb-6">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <i class="fas fa-file-audio text-2xl text-blue-600"></i>
+                    <span class="text-slate-700">会议音频文件（模拟）</span>
+                    <span class="text-xs bg-slate-100 px-2 py-0.5 rounded-full">产品周会-2026-05-23.mp3</span>
+                </div>
+                <button id="processBtn" class="bg-blue-700 hover:bg-blue-800 text-white px-5 py-2 rounded-xl shadow-sm transition">开始处理</button>
+            </div>
+            <div class="text-xs text-slate-400 mt-2">模拟音频转文字、发言人分离、摘要与待办提取</div>
+        </div>
+
+        <!-- 主体三栏：转录文本、摘要与待办、Agent状态 -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+            <!-- 左侧：转录文本（模拟逐句） -->
+            <div class="card p-4 h-[500px] overflow-y-auto">
+                <div class="font-medium text-slate-700 mb-2"><i class="fas fa-file-alt"></i> 会议转录</div>
+                <div id="transcriptArea" class="space-y-2">
+                    <div class="transcript-line"><span class="text-xs text-slate-400">00:00</span> 产品经理：本次主要讨论v3.2版本发布计划</div>
+                    <div class="transcript-line"><span class="text-xs text-slate-400">00:15</span> 开发负责人：前端已完成80%，后端API预计周三联调</div>
+                    <div class="transcript-line"><span class="text-xs text-slate-400">00:28</span> 测试：下周一可启动集成测试，需提供测试环境</div>
+                    <div class="transcript-line"><span class="text-xs text-slate-400">00:42</span> 产品：竞品分析报告需在周五前完成，由李雷负责</div>
+                    <div class="transcript-line"><span class="text-xs text-slate-400">00:55</span> 负责人：OK，那接下来明确下各任务时间节点</div>
+                </div>
+            </div>
+
+            <!-- 中间：摘要 + 待办 -->
+            <div class="card p-4 h-[500px] overflow-y-auto space-y-4">
+                <div>
+                    <div class="font-medium text-slate-700 mb-1"><i class="fas fa-list-ul"></i> 会议摘要</div>
+                    <div id="summaryArea" class="text-sm text-slate-600 p-2 bg-slate-50 rounded-lg">
+                        会议讨论了v3.2版本发布计划，确认了开发进度和测试时间，并分配了竞品分析任务。
+                    </div>
+                </div>
+                <div>
+                    <div class="font-medium text-slate-700 mb-1"><i class="fas fa-tasks"></i> 待办事项</div>
+                    <div id="todoArea" class="space-y-2">
+                        <div class="todo-item">📌 后端API联调 —— 张三（周三前）</div>
+                        <div class="todo-item">📌 准备测试环境 —— 李四（本周五）</div>
+                        <div class="todo-item">📌 竞品分析报告 —— 李雷（周五前）</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右侧：Agent流水线 + 推送预览 -->
+            <div class="space-y-5">
+                <div class="card p-4">
+                    <div class="font-medium text-slate-700 mb-2">多Agent协作流水线</div>
+                    <div class="grid grid-cols-2 gap-1 text-xs">
+                        <div class="agent-step"><div class="status-dot" id="dotTrans"></div>转录Agent</div>
+                        <div class="agent-step"><div class="status-dot" id="dotSpeaker"></div>分离Agent</div>
+                        <div class="agent-step"><div class="status-dot" id="dotSeg"></div>分段Agent</div>
+                        <div class="agent-step"><div class="status-dot" id="dotSum"></div>摘要Agent</div>
+                        <div class="agent-step"><div class="status-dot" id="dotTodo"></div>待办Agent</div>
+                        <div class="agent-step"><div class="status-dot" id="dotPush"></div>推送Agent</div>
+                    </div>
+                    <div id="liveLog" class="text-xs text-slate-400 mt-2 italic">等待处理</div>
+                </div>
+                <div class="card p-4">
+                    <div class="font-medium text-slate-700 mb-2"><i class="fas fa-bell"></i> 推送预览（飞书）</div>
+                    <div id="pushPreview" class="text-sm bg-slate-50 p-2 rounded-lg">
+                        📢 会议纪要已生成，包含3项待办，已@相关成员。
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Agent流水线模拟
+        const dots = {
+            trans: document.getElementById('dotTrans'),
+            speaker: document.getElementById('dotSpeaker'),
+            seg: document.getElementById('dotSeg'),
+            sum: document.getElementById('dotSum'),
+            todo: document.getElementById('dotTodo'),
+            push: document.getElementById('dotPush')
+        };
+        const logDiv = document.getElementById('liveLog');
+
+        function setActive(dot) { dot.classList.add('status-active'); dot.classList.remove('status-done'); }
+        function setDone(dot) { dot.classList.remove('status-active'); dot.classList.add('status-done'); }
+        function resetDots() {
+            Object.values(dots).forEach(d => d.className = 'status-dot');
+        }
+        async function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+        async function processMeeting() {
+            resetDots();
+            logDiv.innerHTML = '转录Agent: 正在将音频转为文本...';
+            setActive(dots.trans);
+            await sleep(600);
+            setDone(dots.trans);
+
+            logDiv.innerHTML = '分离Agent: 识别不同发言人，标记角色...';
+            setActive(dots.speaker);
+            await sleep(500);
+            setDone(dots.speaker);
+
+            logDiv.innerHTML = '分段Agent: 按话题切分，分类段落...';
+            setActive(dots.seg);
+            await sleep(550);
+            setDone(dots.seg);
+
+            logDiv.innerHTML = '摘要Agent: 生成会议摘要...';
+            setActive(dots.sum);
+            await sleep(700);
+            setDone(dots.sum);
+
+            logDiv.innerHTML = '待办Agent: 抽取任务、负责人、截止时间...';
+            setActive(dots.todo);
+            await sleep(600);
+            setDone(dots.todo);
+
+            logDiv.innerHTML = '推送Agent: 发送至飞书/企微...';
+            setActive(dots.push);
+            await sleep(400);
+            setDone(dots.push);
+
+            // 更新页面内容（模拟真实处理结果）
+            document.getElementById('transcriptArea').innerHTML = `
+                <div class="transcript-line"><span class="text-xs text-slate-400">00:00</span> 产品经理：本次主要讨论v3.2版本发布计划</div>
+                <div class="transcript-line"><span class="text-xs text-slate-400">00:15</span> 开发负责人：前端已完成80%，后端API预计周三联调</div>
+                <div class="transcript-line"><span class="text-xs text-slate-400">00:28</span> 测试：下周一可启动集成测试，需提供测试环境</div>
+                <div class="transcript-line"><span class="text-xs text-slate-400">00:42</span> 产品：竞品分析报告需在周五前完成，由李雷负责</div>
+                <div class="transcript-line"><span class="text-xs text-slate-400">00:55</span> 负责人：OK，那接下来明确下各任务时间节点</div>
+                <div class="transcript-line"><span class="text-xs text-slate-400">01:10</span> 产品：好，那我们就按这个计划推进</div>
+            `;
+            document.getElementById('summaryArea').innerHTML = '会议重点讨论了v3.2版本的发版节奏，确定了开发、测试的时间节点，并分配了竞品分析任务。未决事项：UI走查时间待定。';
+            document.getElementById('todoArea').innerHTML = `
+                <div class="todo-item">📌 完成后端API联调 —— 张三（周三前）</div>
+                <div class="todo-item">📌 搭建集成测试环境 —— 李四（周五前）</div>
+                <div class="todo-item">📌 提交竞品分析报告 —— 李雷（周五前）</div>
+                <div class="todo-item">📌 UI走查时间确认 —— 产品经理（下周一前）</div>
+            `;
+            document.getElementById('pushPreview').innerHTML = '✅ 已推送至“产品研发协同群” | 待办3项，已@张三、李四、李雷';
+            // 更新Token
+            const tokenSpan = document.getElementById('tokenCounter');
+            let cur = parseFloat(tokenSpan.innerText) || 0;
+            tokenSpan.innerText = (cur + 0.85).toFixed(1) + 'k';
+            logDiv.innerHTML = '✅ 会议纪要生成完成，已推送至协作群。';
+        }
+
+        document.getElementById('processBtn').addEventListener('click', processMeeting);
+        document.getElementById('tokenCounter').innerText = '0';
+    </script>
+</body>
+</html>
